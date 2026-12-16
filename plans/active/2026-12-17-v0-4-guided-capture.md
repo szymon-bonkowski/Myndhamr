@@ -1,0 +1,52 @@
+# Detect missing object views before leaving the scene
+
+## Status
+Active
+## Purpose and user-visible outcome
+Collect overlapping object images automatically and show missing directions at review.
+## Scope
+Android recorder, shared deterministic policy, Compose status, offline replay and acceptance.
+## Non-goals
+No reconstruction changes, segmentation, new sensors or enhanced images.
+## Current state
+471676a. CaptureRecorder stores manual current-frame I420 and paired depth with exact Camera2 association. Desktop Ingest consumes keyframe flag. v0.2 reference has 68 images among 2116 records. v0.3 acceptance JSON reports 331345 points and three passing exports.
+## Contracts and invariants
+Keep v1 frames, IMU, source clocks and assets intact. Append frame-ID keyed SessionEvents. Only persisted, quality-qualified views earn coverage. Keep manual override and interrupted recovery.
+## Mathematics / algorithm
+ARCore column-major T_world_camera in metres, Y up, forward -Z. Triangulate centered object from sufficiently separated accepted optical rays by closest approach, reject backward, parallel and inconsistent intersections. Freeze reference and first horizontal bearing. Quantize object-to-camera azimuth in 12 sectors and elevation into low/high bands. Require visibility cone, distance and quality. This estimates viewpoints only. Protect overlap with small translation/angular steps, detect gaps. Test translated centers, noisy repeats, complete and partial orbits.
+## Implementation map
+shared/domain owns pure gates and guidance. Android samples luma on GL before packing selected assets, bounded FIFO persists frames and events. desktopApp test tooling replays stored RGB to a separate subset.
+## Milestones
+### M1 — deterministic measurements
+Pass :shared:domain:jvmTest on image, tracking, spacing, orbit, noise and preflight fixtures.
+### M2 — capture and replay
+Pass :androidApp:testDebugUnitTest :androidApp:assembleDebug :desktopApp:test. Replay reference and check-sparse-acceptance.py on new subset.
+### M3 — physical proof
+Install debug and instrumentation on SM-S948B, check CaptureDeviceTest, short gate probes, partial review and improved final orbit. Pull, validate every asset and event and run desktop reconstruct and unchanged sparse checker.
+### M4 — regression and closure
+tools/validate.sh, emulator JNI/native and gh run view for pushed branch. Close only with verified evidence.
+## Test and validation matrix
+M1 synthetic, M2 recorded, M3 live and M4 CI. Compare counts, residuals, runtime and memory.
+## Performance / resource budgets
+Bound sample grid and candidate cadence, existing 32 MiB FIFO, fixed coverage memory, avoid disk on GL. Measure per-stage ns and queue high water.
+## Migration and compatibility
+Optional events only. Old readers retain all selected frames. Preserve old manual-only captures.
+## Failure handling
+Defer missing metadata, report tracking and image failures, block unusable review with option to save interrupted. Preserve writer failure handling.
+## Risks and mitigations
+Off-center framing and AR drift can bias rays. Require centering and report uncertainty. Validate overlap using COLMAP.
+## Subagent/model plan
+Lead owns policy, geometry, integration and review. Luna high for bounded UI and offline adapter work after interface definition.
+## Progress
+- [ ] M1
+- [ ] M2
+- [ ] M3
+- [ ] M4
+## Decisions made during implementation
+Use event journal to avoid format migration.
+## Discoveries
+Authorized SM-S948B transport 15, 168G available, app 0.1.0. Preserve pre-existing local AGP update.
+## Final validation
+Pending.
+## Outcome
+Pending.
