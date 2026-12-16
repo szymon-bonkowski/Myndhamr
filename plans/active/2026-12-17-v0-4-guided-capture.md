@@ -38,7 +38,7 @@ Off-center framing and AR drift can bias rays. Require centering and report unce
 ## Subagent/model plan
 Lead owns policy, geometry, integration and review. Luna high for bounded UI and offline adapter work after interface definition.
 ## Progress
-- [ ] M1
+- [x] M1 — baseline Android unit tests and six new common JVM tests passed (including 4/24 partial, 12/24 single band and 24/24 full).
 - [ ] M2
 - [ ] M3
 - [ ] M4
