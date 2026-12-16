@@ -34,6 +34,9 @@ internal class SharedCameraEngine(
     private val results=ConcurrentHashMap<Long,CameraObservation>()
     private var device:CameraDevice?=null
     private var capture:CameraCaptureSession?=null
+    // Owner is the camera Handler. Device closure must follow the wrapped session
+    // callback, even when a stop arrives between createCaptureSession and onConfigured.
+    private var configuring=false
     @Volatile private var closeCompletion:(()->Unit)?=null
     private val closed=AtomicBoolean(false)
     private val lifecycle=Any()
@@ -70,7 +73,7 @@ internal class SharedCameraEngine(
             "camera.activeArray=${c[CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE]}","camera.physicalIds=${if(Build.VERSION.SDK_INT>=28)c.physicalCameraIds else emptySet<String>()}",
             "camera.intrinsicCalibration=${c[CameraCharacteristics.LENS_INTRINSIC_CALIBRATION]?.joinToString()}","camera.distortion=${if(Build.VERSION.SDK_INT>=28)c[CameraCharacteristics.LENS_DISTORTION]?.joinToString() else "unavailable-api"}",
             "depth.raw.supported=$rawDepth","depth.automatic.supported=$smoothDepth","depth.config=${config.depthMode}",
-            "capture.rgb=manual-keyframes-only;raw-YUV-I420;metadata-every-fresh-AR-frame","depth.assets=manual-keyframes-only;metadata-every-fresh-AR-frame")
+            "capture.rgb=selected-keyframes;raw-YUV-I420;metadata-every-fresh-AR-frame","depth.assets=selected-keyframes;metadata-every-fresh-AR-frame")
         session.setCameraTextureName(texture)
         val wrapped=session.sharedCamera.createARDeviceStateCallback(object:CameraDevice.StateCallback() {
             override fun onOpened(camera:CameraDevice) {
@@ -81,7 +84,9 @@ internal class SharedCameraEngine(
                     val request=camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { surfaces.forEach(::addTarget) }.build()
                     val state=object:CameraCaptureSession.StateCallback() {
                         override fun onConfigured(s:CameraCaptureSession) {
-                            if(closing.get()) { s.close(); return }; capture=s
+                            configuring=false
+                            capture=s
+                            if(closing.get()) { s.close(); return }
                             try { s.setRepeatingRequest(request,callback,handler) } catch(e:Exception) { fail("Camera repeating request",e) }
                         }
                         override fun onActive(s:CameraCaptureSession) {
@@ -91,10 +96,19 @@ internal class SharedCameraEngine(
                                 } catch(e:Exception) { fail("ARCore resume",e) }
                             }
                         }
-                        override fun onConfigureFailed(s:CameraCaptureSession) { if(!closing.get())onFailure("CAMERA_CONFIGURATION_FAILED") }
+                        override fun onConfigureFailed(s:CameraCaptureSession) {
+                            configuring=false
+                            if(closing.get()) device?.close() else onFailure("CAMERA_CONFIGURATION_FAILED")
+                        }
+                        override fun onClosed(s:CameraCaptureSession) {
+                            capture=null
+                            configuring=false
+                            if(closing.get()) device?.close()
+                        }
                     }
                     @Suppress("DEPRECATION")
                     camera.createCaptureSession(surfaces,session.sharedCamera.createARSessionStateCallback(state,handler),handler)
+                    configuring=true
                 } catch(e:Exception) { fail("Camera configure",e) }
             }
             override fun onClosed(camera:CameraDevice) { if(closing.get()) completeClose() }
@@ -149,10 +163,15 @@ internal class SharedCameraEngine(
             if(active) { active=false; try { session.pause() } catch(e:Exception) { onFailure("ARCORE_PAUSE_FAILED:${e.message}") } }
         }
         handler.post {
-            try { capture?.close(); device?.close() } catch(e:Exception) { onFailure("CAMERA_CLOSE_FAILED:${e.message}") }
+            try {
+                if (!configuring) {
+                    val current = capture
+                    if (current != null) current.close() else device?.close()
+                }
+            } catch(e:Exception) { onFailure("CAMERA_CLOSE_FAILED:${e.message}") }
             if(device==null && !opening) completeClose()
             // Complete shutdown even if a device vendor never delivers onClosed. Mark the failure explicitly.
-            handler.postDelayed({ if(!closed.get()) { onFailure("CAMERA_CLOSE_TIMEOUT");completeClose() } },5000)
+            handler.postDelayed({ if(!closed.get()) { onFailure("CAMERA_CLOSE_TIMEOUT");device?.close();completeClose() } },5000)
         }
     }
     private fun completeClose() {

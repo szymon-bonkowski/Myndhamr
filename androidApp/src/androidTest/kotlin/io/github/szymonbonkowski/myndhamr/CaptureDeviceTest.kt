@@ -51,10 +51,26 @@ class CaptureDeviceTest {
                 val report=CaptureProject.validate(root)
                 assertTrue("$report",report.valid)
                 assertTrue(report.frames>=60);assertTrue(report.imuSamples>100)
+                val selected = mutableSetOf<Long>()
+                var candidates = 0
+                CaptureProject.visitEvents(root) { event ->
+                    if (event.type == "GUIDE_V1") {
+                        val detail = org.json.JSONObject(event.detail)
+                        candidates++
+                        if (detail.getString("decision") == "ACCEPT") {
+                            assertFalse(detail.getBoolean("manualRequest"))
+                            assertTrue(detail.getString("reason") in setOf("FIRST","NOVEL"))
+                            assertTrue(selected.add(detail.getLong("frame")))
+                        }
+                    }
+                }
+                assertTrue(candidates > 0)
+                assertEquals(report.keyframes,selected.size.toLong())
                 var calibrated=0; var camera=0
                 CaptureProject.visitFrames(root) { frame ->
                     assertTrue(frame.intrinsics.fx>0 && frame.intrinsics.fy>0)
                     assertTrue(frame.arTimestamp.valueNs>0 && frame.cameraTimestamp.valueNs>0)
+                    assertEquals(frame.keyframe,frame.frameId in selected)
                     calibrated++; if(frame.hasCamera())camera++
                 }
                 assertEquals(report.frames,calibrated.toLong()); assertTrue(camera>0)

@@ -50,3 +50,10 @@ Authorized SM-S948B transport 15, 168G available, app 0.1.0. Preserve pre-existi
 Pending.
 ## Outcome
 Pending.
+
+### M2 recorded evidence and integration
+Baseline :androidApp:testDebugUnitTest passed. Inventory rejected uncommitted AGP 9.5.3, isolated as stash a4545de25363fe4f98d1470fdea7bba8c71537d6, pinned 9.4.1 inventory passed. An overlapping native rebuild was stopped and serialized. SparseCommand requires three eligible views, so preflight blocks below three usable frames. Compose ring markers now use the indicated elevation, and preview has a physical center reticle.
+Replay of 10ff175e-1ee9-4583-ac88-ce95c700c790 stored RGB only (2048 non-RGB records unavailable for image gates) kept 61/68, seven redundant. build/v04/reference-sparse passed check-sparse-acceptance.py with 61/61, one component, 4676 points vs original 5118, mean/median/p95 0.749/0.660/1.639 px vs 0.723/0.632/1.617. Metric inliers 50/61, max residual 161 mm, raw depth ratio 0.9960. Replay 54% WARN. First replay worker 15.38 s vs historical 9.19 s under different concurrent build loads. No speed claim.
+
+### M3 rapid-stop crash
+Initial Samsung instrumentation crashed in nativeSharedCameraCaptureSessionClosed (build/v04/first-crash.log). CameraDevice.onClosed could release ARCore before the wrapped capture session closed. Serialize normal shutdown through configuration and session onClosed before device.close. Retain explicit timeout failure. Repeat rapid stop, active scan and background cycles.

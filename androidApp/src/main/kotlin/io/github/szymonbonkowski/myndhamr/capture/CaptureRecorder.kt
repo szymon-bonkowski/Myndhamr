@@ -1,6 +1,12 @@
 package io.github.szymonbonkowski.myndhamr.capture
 
 import android.content.Context
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import io.github.szymonbonkowski.myndhamr.domain.GuideSnapshot
+import io.github.szymonbonkowski.myndhamr.domain.GuidedCapture
+import io.github.szymonbonkowski.myndhamr.domain.GuideInput
+import io.github.szymonbonkowski.myndhamr.domain.LumaStats
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -58,9 +64,37 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
     override fun onDrawFrame(gl:GL10?) { GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); engine?.update() }
     private fun rotation():Int=context.getSystemService(android.view.WindowManager::class.java).defaultDisplay.rotation
 
-    fun start() {
+    private var selector = GuidedCapture()
+    private var automatic = true
+    private var reviewing = false
+    private var lastSample = 0L
+    private val guidance = mutableStateOf(GuideSnapshot())
+    val guide: State<GuideSnapshot> get() = guidance
+
+    fun review(): GuideSnapshot = synchronized(gate) {
+        reviewing = true
+        guidance.value.also { event("GUIDE_REVIEW", it.diagnostics().toString()) }
+    }
+
+    fun resumeSelection() = synchronized(gate) {
+        reviewing = false
+        event("GUIDE_CONTINUE","selection resumed")
+    }
+
+    private fun GuideSnapshot.diagnostics() = JSONObject()
+        .put("automatic",automatic).put("manual",manual).put("coverage",percent)
+        .put("missing",org.json.JSONArray((0..23).filterNot(covered::contains)))
+        .put("current",current).put("target",target).put("message",message)
+        .put("preflight",preflight).put("details",details)
+
+    fun start(guided:Boolean=true) {
         val sessionToken=synchronized(gate) {
             if(state=="STARTING" || accepting.get() || stopping.get() || destroyed) return
+            selector = GuidedCapture()
+            guidance.value = GuideSnapshot()
+            automatic = guided
+            reviewing = false
+            lastSample = 0L
             generation++; project=null;state="STARTING"; failure=null; frames=0; keyframes=0; frameId=0; lastArTimestamp=0; admission=CameraFrameAdmission(); queueHighWater=0; tracking="NONE"; keyframe.set(false)
             generation
         }
@@ -83,7 +117,7 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
                     .setStartedNs(SystemClock.elapsedRealtimeNanos()).setState(CaptureState.RECORDING)
                     .setPoseConvention(CaptureValidation.POSE_CONVENTION)
                     .setImageConvention(CaptureValidation.IMAGE_CONVENTION)
-                    .setAppVersion("0.1.0").build()
+                    .setAppVersion("0.4.0").build()
                 synchronized(gate) {
                     if(state!="STARTING" || destroyed || generation!=sessionToken || engine!==e || e.isClosing || failure!=null || stopping.get()) return@queueEvent
                     check(executor.executeControl { try { writer=CaptureProject.create(root,manifest) } catch(t:Exception) { fail("PERSISTENCE_CREATE:${t.message}") } }) { "Writer initialization was not admitted" }
@@ -91,7 +125,7 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
                     accepting.set(true); state="RECORDING"
                     imu.start(generation)
                 }
-                event("START","Camera2 SharedCamera; manual RGB assets; depth provenance retained"); updateStatus()
+                event("START","Camera2 SharedCamera; selected RGB assets; depth provenance retained;guided=$automatic;${selector.policy}"); updateStatus()
             } catch(e:Exception) { fail("START:${e.javaClass.simpleName}:${e.message}") }
         }
     }
@@ -135,21 +169,60 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
             .setProjectionConvention("column-major;OpenGL-NDC;display-oriented-camera;meters").setDisplayRotation(rotation())
         val assets=mutableListOf<PendingAsset>()
         var selected=false
-        if(keyframe.get() && camera.trackingState==com.google.ar.core.TrackingState.TRACKING && observation!=null) {
-            try {
-                frame.acquireCameraImage().use { image ->
-                    // Acquired synchronously before Session.update can advance. ARCore guarantees
-                    // this image belongs to the current Frame, not equal source-clock values.
-                    check(image.width==i.width && image.height==i.height && image.format==android.graphics.ImageFormat.YUV_420_888 && image.cropRect==android.graphics.Rect(0,0,image.width,image.height)) { "CPU image/calibration or crop mismatch" }
-                    run {
-                        assets+=PendingAsset("assets/rgb/${b.frameId}.i420",ImagePacking.yuv(image),"i420")
-                        b.imageTimestamp=sourceTime(image.timestamp,"ARCORE_CPU_IMAGE")
-                        b.imageAssociation=CaptureValidation.ARCORE_CURRENT_FRAME_IMAGE
-                        b.keyframe=true; selected=true
-                        keyframe.set(false)
-                    }
+        var diagnostics: (() -> String)? = null
+        val manual = keyframe.get()
+        val candidate = synchronized(gate) {
+            !reviewing && (manual || automatic) && frame.timestamp-lastSample >= selector.policy.sampleNs
+        }
+        if (candidate) {
+            lastSample = frame.timestamp
+            val busy = executor.queuedBytes > executor.byteBudget/2
+            val calibrated = observation != null && observation.timestamp.valueNs == frame.androidCameraTimestamp &&
+                observation.timestamp.clockDomain == e.clockDomain && i.fx > 0 && i.fy > 0 &&
+                i.cx in 0.0..i.width.toDouble() && i.cy in 0.0..i.height.toDouble()
+            val fov = Math.toDegrees(2*kotlin.math.atan(minOf(i.width/i.fx,i.height/i.fy)/2))
+            val image = if (!busy && calibrated && b.hasPose()) try { frame.acquireCameraImage() }
+                catch (_:NotYetAvailableException) { null } else null
+            image.use {
+                val qualityStart = System.nanoTime()
+                val quality = image?.let {
+                    check(it.width==i.width && it.height==i.height && it.format==android.graphics.ImageFormat.YUV_420_888 &&
+                        it.cropRect==android.graphics.Rect(0,0,it.width,it.height)) { "CPU image/calibration or crop mismatch" }
+                    val plane = it.planes[0]
+                    val buffer = plane.buffer
+                    val origin = buffer.position()
+                    val row = plane.rowStride
+                    val stride = plane.pixelStride
+                    LumaStats.measure(i.width,i.height) { x,y -> buffer.get(origin+y*row+x*stride).toInt() and 255 }
                 }
-            } catch(_:NotYetAvailableException) { event("KEYFRAME_IMAGE_TEMPORARILY_UNAVAILABLE","request retained") }
+                val start = System.nanoTime()
+                val input = GuideInput(b.frameId,frame.timestamp,b.trackingState==TrackingState.TRACKING,
+                    b.pose.columnMajorList,calibrated,fov,quality,manual,busy)
+                val result = synchronized(gate) {
+                    if (reviewing || !accepting.get()) null
+                    else selector.observe(input).also { guidance.value = it.snapshot }
+                } ?: return@use
+                val elapsed = System.nanoTime()-start
+                diagnostics = {
+                    result.snapshot.diagnostics().put("frame",input.id).put("arNs",input.timeNs)
+                        .put("decision",result.decision).put("reason",result.reason)
+                        .put("manualRequest",manual).put("busy",busy).put("fov",fov).put("calibrated",calibrated)
+                        .put("baselineM",result.baseline).put("angleDeg",result.angle).put("gap",result.gap)
+                        .put("mean",quality?.mean).put("contrast",quality?.contrast).put("dark",quality?.dark)
+                        .put("bright",quality?.bright).put("sharpness",quality?.sharpness)
+                        .put("qualityNs",start-qualityStart).put("selectorNs",elapsed).put("coverageNs",result.coverageNs).toString()
+                }
+                if (result.accepted) {
+                    // Same current Frame acquisition and exact Camera2 association for both modes.
+                    checkNotNull(image)
+                    assets+=PendingAsset("assets/rgb/${b.frameId}.i420",ImagePacking.yuv(image),"i420")
+                    b.imageTimestamp=sourceTime(image.timestamp,"ARCORE_CPU_IMAGE")
+                    b.imageAssociation=CaptureValidation.ARCORE_CURRENT_FRAME_IMAGE
+                    b.keyframe=true
+                    selected=true
+                    if (manual) keyframe.set(false)
+                }
+            }
         }
         for(raw in listOf(true,false)) {
             val supported=if(raw)e.rawDepth else e.smoothDepth
@@ -203,6 +276,10 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
                     saved.setDepth(a.depthIndex,d)
                 }
             }
+            diagnostics?.let { detail ->
+                writer!!.appendEvent(SessionEvent.newBuilder().setType("GUIDE_V1")
+                    .setTimestamp(record.arTimestamp).setDetail(detail()).build())
+            }
             writer!!.appendFrame(saved.build()); frames++; if(saved.keyframe)keyframes++
             if(frames % 30L == 0L) writer!!.sync()
         }
@@ -229,6 +306,7 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
             if(state=="IDLE" || state=="COMPLETED" || state=="INTERRUPTED" || state=="FAILED") {
                 val callbacks=stopCallbacks.toList();stopCallbacks.clear();callbacks.forEach { it() };return
             }
+            event("GUIDE_FINAL",guidance.value.diagnostics().toString())
             event("STOP","final=$finalState;queueHighWater=$queueHighWater;failure=$failure;pendingKeyframe=${keyframe.get()};repeatedArUpdates=${admission.repeated};cameraTimestampUnavailable=${admission.unavailable}")
             stopping.set(true); accepting.set(false); state="STOPPING"
             imu.stop()
@@ -304,7 +382,7 @@ class CaptureRecorder(private val context:Context, val view:GLSurfaceView, priva
     }
     fun destroy() { destroyed=true;if(accepting.get() || state=="STARTING" || stopping.get())stop(CaptureState.INTERRUPTED) else executor.shutdown() }
     private fun updateStatus() {
-        val value=JSONObject().put("state",state).put("project",project?.name).put("frames",frames).put("keyframes",keyframes)
+        val value=JSONObject().put("guide",guidance.value.diagnostics()).put("state",state).put("project",project?.name).put("frames",frames).put("keyframes",keyframes)
             .put("tracking",tracking).put("queue",executor.queueSize).put("queueHighWater",queueHighWater).put("queuedBytes",executor.queuedBytes).put("failure",failure).put("failureCallbackErrors",executor.failureCallbackErrors).put("queueLifetimeLastFailure",executor.lastFailure)
             .put("pendingKeyframe",keyframe.get()).put("exportErrors",exportErrors).put("reopenErrors",reopenErrors).put("lastOperationFailure",lastOperationFailure)
         // Small operational status is derived, outside immutable project. Avoid disk on capture threads.

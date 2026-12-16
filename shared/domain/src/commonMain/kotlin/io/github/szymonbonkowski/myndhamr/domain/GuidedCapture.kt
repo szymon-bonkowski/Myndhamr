@@ -3,6 +3,7 @@ package io.github.szymonbonkowski.myndhamr.domain
 import kotlin.math.*
 
 data class GuidePolicy(
+    val minMean: Double = 26.0, val maxMean: Double = 229.0,
     val maxClip: Double = .60, val minContrast: Double = 8.0, val minSharpness: Double = 3.2,
     val minIntervalNs: Long = 220_000_000, val minMeters: Double = .025,
     val stepMeters: Double = .065, val stepDegrees: Double = 5.0,
@@ -45,8 +46,8 @@ data class LumaStats(val mean: Double, val contrast: Double, val dark: Double, v
     fun issue(p: GuidePolicy): String? = when {
         !mean.isFinite() || !contrast.isFinite() || !sharpness.isFinite() ||
             dark !in 0.0..1.0 || bright !in 0.0..1.0 -> "INVALID_IMAGE"
-        dark >= p.maxClip || mean < 26 -> "DARK"
-        bright >= p.maxClip || mean > 229 -> "BRIGHT"
+        dark >= p.maxClip || mean < p.minMean -> "DARK"
+        bright >= p.maxClip || mean > p.maxMean -> "BRIGHT"
         contrast < p.minContrast -> "FLAT"
         sharpness < p.minSharpness -> "BLUR"
         else -> null
@@ -234,7 +235,7 @@ class GuidedCapture(val policy: GuidePolicy = GuidePolicy()) {
         if (count("METADATA","IMAGE","BUSY") > total*policy.warningFraction) warnings += "Camera data often missing"
         if (count("BLUR","DARK","BRIGHT","FLAT","MOTION") > total*policy.warningFraction) warnings += "Many poor images"
         val status = when {
-            useful < 2 -> "BLOCK"
+            useful < 3 -> "BLOCK"
             warnings.isNotEmpty() -> "WARN"
             else -> "READY"
         }
@@ -250,7 +251,13 @@ class GuidedCapture(val policy: GuidePolicy = GuidePolicy()) {
         }
         if (pending == cue) repeats++ else { pending = cue; repeats = 1 }
         if (repeats >= 2 || reason == "TRACKING") shown = cue
-        val message = shown.ifEmpty { if (status=="READY") "View coverage sufficient" else orbit.direction() }
+        val message = shown.ifEmpty {
+            when {
+                status=="READY" -> "View coverage sufficient"
+                orbit.target==null && covered.size==24 -> "Both rings covered • review quality"
+                else -> orbit.direction()
+            }
+        }
         val details = (warnings + "$automatic auto • $manual manual • ${total-automatic-manual} skipped of $total").joinToString("\n")
         return GuideSnapshot(covered,orbit.current,orbit.target,covered.size*100/24,message,status,details,automatic,manual)
     }
