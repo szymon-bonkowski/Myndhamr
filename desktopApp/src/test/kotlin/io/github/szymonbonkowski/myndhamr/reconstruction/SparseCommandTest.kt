@@ -56,7 +56,7 @@ class SparseCommandTest {
             fun running(): Boolean {
                 if(!proc.exists()) return false
                 return try { val state=proc.readText(); lastState=state; !state.contains(") Z ") }
-                catch(e:java.io.FileNotFoundException) { false } // Reaped between exists/read.
+                catch(e:java.io.IOException) { if (proc.exists()) throw e else false } // Reaped during open or read.
             }
             val deadline=System.nanoTime()+3_000_000_000L
             while(running() && System.nanoTime()<deadline) Thread.sleep(10)

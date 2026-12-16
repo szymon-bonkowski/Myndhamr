@@ -31,3 +31,12 @@ tasks.register<JavaExec>("sparseBenchmark") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "io.github.szymonbonkowski.myndhamr.reconstruction.SparseBenchmarkMainKt"
 }
+
+tasks.register<JavaExec>("guidedReplay") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "io.github.szymonbonkowski.myndhamr.guided.GuidedReplayMainKt"
+    // -Pscan=/absolute/source.scan3d -Psubset=/absolute/derived.scan3d [-Poutput=/absolute/replay.csv]
+    args(providers.gradleProperty("scan").orElse("").get(), providers.gradleProperty("subset").orElse("").get(),
+        providers.gradleProperty("output").orElse("").get())
+}

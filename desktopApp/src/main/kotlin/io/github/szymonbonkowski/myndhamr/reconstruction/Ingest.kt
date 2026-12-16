@@ -86,10 +86,10 @@ object Ingest {
                     return@visitFrames
                 }
                 require(raw.trackingState == TrackingState.TRACKING && raw.hasPose()) {
-                    "Frame ${raw.frameId}: manual keyframe lacks a valid TRACKING pose"
+                    "Frame ${raw.frameId}: keyframe lacks a valid TRACKING pose"
                 }
                 require(raw.hasRgb() && raw.hasImageTimestamp() && raw.hasIntrinsics()) {
-                    "Frame ${raw.frameId}: manual keyframe lacks RGB, image timestamp, or calibration"
+                    "Frame ${raw.frameId}: keyframe lacks RGB, image timestamp, or calibration"
                 }
                 val calibration = raw.intrinsics
                 require(calibration.model == "pinhole" || calibration.model == "ARCORE_CPU_IMAGE_PINHOLE;unrotated-pixels") {
@@ -176,7 +176,7 @@ object Ingest {
                     },
                 )
             }
-            require(normalized.isNotEmpty()) { "Capture contains no eligible manual keyframes" }
+            require(normalized.isNotEmpty()) { "Capture contains no eligible keyframes" }
             val input = ReconstructionInput(manifest.projectId, manifestHash, normalized.toList(), excluded.toList(), validation.frames)
             val document = linkedMapOf<String, Any?>(
                 "schemaVersion" to 1,
