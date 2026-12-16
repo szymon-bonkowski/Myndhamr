@@ -4,7 +4,7 @@ Myndhamr is a measurement-first 3D scanning system. The repository includes Andr
 
 ## Current layout
 
-- `androidApp/` records Camera2/ARCore shared-camera sessions, manual I420 keyframes, optional AR estimated depth/confidence and raw IMU. `iosApp/` remains a platform app shell. `shared/` contains the current Compose Multiplatform UI module.
+- `androidApp/` records Camera2/ARCore shared-camera sessions, automatic and manual I420 keyframes, optional AR estimated depth/confidence and raw IMU. `iosApp/` remains a platform app shell. `shared/` contains the current Compose Multiplatform UI module.
 - `shared/domain/` is pure Kotlin Multiplatform domain code, with no UI dependency.
 - `shared/scan-format/` owns versioned Protobuf contracts and generated Java bindings. Its Kotlin/JVM wrapper crosses the JNI boundary into `native/`.
 - `shared/project-store/` provides streaming immutable evidence, interrupted-write recovery and validated ZIP export/import.
@@ -50,7 +50,7 @@ ctest --test-dir build/native --output-on-failure
 
 ## Capture and inspect
 
-Grant Camera permission, start a scan, move slowly across textured surfaces, and press **Manual keyframe** to save the next fully tracked exposure with matching calibration and Camera2 metadata. Stop before export. **Export scan** uses Android's document picker; **Reopen last project** validates a saved scan or recovers a complete interrupted prefix. Backgrounding ends a scan as interrupted; a new scan gets a new AR world/session. Raw committed assets remain immutable.
+Grant Camera permission and start [Guided Capture](docs/GUIDED_CAPTURE.md). Center the object and move slowly around it at two heights. Automatic selection is on by default. **Manual keyframe** requests the next tracked image with matching calibration and Camera2 metadata. Use **Review coverage** to continue or finish before export. **Export scan** uses Android's document picker; **Reopen** validates a saved scan or recovers a complete interrupted prefix. Backgrounding ends a scan as interrupted; a new scan gets a new AR world/session. Raw committed assets remain immutable.
 
 ```sh
 ./gradlew :desktopApp:installDist
@@ -59,7 +59,7 @@ desktopApp/build/install/desktopApp/bin/desktopApp validate /absolute/path/to/ex
 desktopApp/build/install/desktopApp/bin/desktopApp replay /absolute/path/to/project.scan3d
 ```
 
-`inspect` emits quantitative JSON; `replay` streams one record per line. Invalid projects return a nonzero exit status. Manual keyframes store unrotated I420 CPU YUV; per-frame metadata and raw IMU remain continuous. Depth assets are manual-keyframe evidence, while acquisition availability/timestamps are recorded on every admitted camera exposure. Source clocks are preserved; numeric cross-clock differences do not establish clock equivalence.
+`inspect` emits quantitative JSON; `replay` streams one record per line. Invalid projects return a nonzero exit status. Both keyframe modes store unrotated I420 CPU YUV; per-frame metadata and raw IMU remain continuous. Depth assets are selected-keyframe evidence, while acquisition availability/timestamps are recorded on every admitted camera exposure. Source clocks are preserved; numeric cross-clock differences do not establish clock equivalence.
 
 Development acceptance uses an explicit USB serial and debug-only, DUMP-permission-protected ADB broadcasts (unavailable in a release build):
 
