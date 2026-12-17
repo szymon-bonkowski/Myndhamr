@@ -1,7 +1,7 @@
 # Detect missing object views before leaving the scene
 
 ## Status
-Active
+Completed
 ## Purpose and user-visible outcome
 Collect overlapping object images automatically and show missing directions at review.
 ## Scope
@@ -41,15 +41,12 @@ Lead owns policy, geometry, integration and review. Luna high for bounded UI and
 - [x] M1 — baseline Android unit tests and six new common JVM tests passed (including 4/24 partial, 12/24 single band and 24/24 full).
 - [x] M2
 - [x] M3
-- [ ] M4
+- [x] M4
 ## Decisions made during implementation
 Use event journal to avoid format migration.
 ## Discoveries
 Authorized SM-S948B transport 15, 168G available, app 0.1.0. Preserve pre-existing local AGP update.
-## Final validation
-Pending.
-## Outcome
-Pending.
+## Evidence log
 
 ### M2 recorded evidence and integration
 Baseline :androidApp:testDebugUnitTest passed. Inventory rejected uncommitted AGP 9.5.3, isolated as stash a4545de25363fe4f98d1470fdea7bba8c71537d6, pinned 9.4.1 inventory passed. An overlapping native rebuild was stopped and serialized. SparseCommand requires three eligible views, so preflight blocks below three usable frames. Compose ring markers now use the indicated elevation, and preview has a physical center reticle.
@@ -70,3 +67,10 @@ The user walked the centered orbits. At 83%, missing low sectors 7–10 prompted
 - CaptureProject validation plus check-guided.py --acceptance passed. All 4360 embedded Camera2 associations exact. All 204 I420 provider-linked current frames have intrinsics, pose, original timestamps, guide reason and paired raw/confidence and smooth assets. Cross-clock numeric equivalence remains unverified. Independent JVM replay of logged statistics and raw poses via build/v04/{observations.py,Replay.java} matched all 1412 final, 361 pan and 94 initial decisions, percentages and preflight outcomes.
 - Selector median/p95 0.529/1.432 ms including coverage 0.034/0.079 ms. Sampled luma median/p95 1.731/4.891 ms. Max selector 18.39 ms and quality 14.18 ms. About 7.76 candidate updates/s, 13 guidance changes. Queue peak 14 tasks. Sampled PSS roughly 412–476 MB across debug probes and scan. Process gfxinfo 8.18% janky frames, p95 18 ms, includes previous probes. No observed ANR, queue failure or further crash. Camera disconnect confirmed.
 - Unfiltered desktop reconstruct and check-sparse-acceptance.py passed, 204/204 registered, one component, 16756 points, mean/median/p95 reprojection 0.646/0.514/1.620 px. Worker total 44.07 s. Metric scale 0.1618574, 204 inliers, median/max position residual 6.13/28.64 mm. Raw sparse/depth median ratio 0.99516, median absolute residual 14.95 mm and p95 179.49 mm. Sensor agreement is not independent metrology.
+
+## Final validation
+[Remote run 49935643350](https://github.com/szymon-bonkowski/Myndhamr/actions/runs/49935643350) passed on executable revision 2e3e2e60f654d7055b71414fd98afcb14b5e04fb. Downloaded XML reports verify the same 158 JVM/Android host tests with zero failures, errors or skips. Logs verify 2 executed JNI tests, emulator native tests and benchmark, controlled 10/10 with 4676 points, Python suites 8/4/52 and build/lint checks. Subsequent commits only document results. Samsung installed base APK and final local debug APK SHA-256 both 062ddaf8270e43e9c48c3e4c009fa7bb41bb858c54a44208f28ce95247d20b54.
+Local evidence archive at ~/Documents/Myndhamr/acceptance/v0.4/2026-12-17-c9dfa8fa includes the byte-compared final scan archive and validation reports. Raw evidence excluded from Git.
+
+## Outcome
+Completed v0.4. Automatic capture preserved all required measurement associations, manual override and interrupted recovery. Missing-view guidance led from WARN 3/24 to READY 24/24. Unmodified sparse criteria passed for both recorded replay and the final all-automatic scan. Estimated viewpoint coverage cannot establish surface completeness or guarantee reconstruction in other scenes. Live fast motion triggered the motion gate, while blur-specific rejection was demonstrated on controlled fixtures. No release published.
